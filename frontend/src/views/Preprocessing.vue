@@ -508,8 +508,6 @@ watch(augmentFiles, (files) => {
     store.clearAugmentResult()
   }
 })
-  }
-})
 
 const handleExceed = () => {
   ElMessage.warning('只能上传一个文件，请先删除已选文件')
