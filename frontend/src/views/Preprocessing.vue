@@ -222,14 +222,15 @@
             <div class="params-section">
               <h4>检测参数</h4>
               <el-form label-position="top">
-                <el-form-item label="模糊度阈值">
+                <el-form-item label="模糊度阈值（拉普拉斯方差）">
                   <el-slider 
                     v-model="qualityParams.blur_threshold" 
-                    :min="10" 
-                    :max="500"
+                    :min="50" 
+                    :max="2000"
+                    :step="50"
                     show-input
                   />
-                  <div class="param-tip">分数低于此值将被判定为模糊</div>
+                  <div class="param-tip">清晰度分数低于此阈值将被判定为模糊（清晰图像通常 500+，模糊图像通常 < 200）</div>
                 </el-form-item>
               </el-form>
               
@@ -380,14 +381,24 @@
             <div class="batch-results">
               <div class="results-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                 <h4 style="margin: 0;">处理结果</h4>
-                <el-button 
-                  v-if="batchResults.filter(r => r.success).length > 0"
-                  type="primary"
-                  size="small"
-                  @click="downloadAllAugmented"
-                >
-                  <el-icon><Download /></el-icon> 下载全部
-                </el-button>
+                <el-space>
+                  <el-radio-group v-model="batchViewMode" size="small">
+                    <el-radio-button value="grid">
+                      <el-icon><Grid /></el-icon>
+                    </el-radio-button>
+                    <el-radio-button value="list">
+                      <el-icon><List /></el-icon>
+                    </el-radio-button>
+                  </el-radio-group>
+                  <el-button 
+                    v-if="batchResults.filter(r => r.success).length > 0"
+                    type="primary"
+                    size="small"
+                    @click="downloadAllAugmented"
+                  >
+                    <el-icon><Download /></el-icon> 下载全部
+                  </el-button>
+                </el-space>
               </div>
               
               <el-progress 
@@ -396,7 +407,39 @@
                 :status="batchProgress === 100 ? 'success' : ''"
               />
               
-              <el-table :data="batchResults" max-height="400">
+              <!-- 网格预览模式 -->
+              <div v-if="batchViewMode === 'grid' && batchResults.length > 0" class="batch-grid-view">
+                <div 
+                  v-for="(result, index) in batchResults" 
+                  :key="index"
+                  class="batch-grid-item"
+                  :class="{ 'is-error': !result.success }"
+                  @click="result.success && previewBatchImage(result)"
+                >
+                  <div class="batch-image-wrapper">
+                    <img 
+                      v-if="result.success && result.augmented_path" 
+                      :src="result.augmented_path" 
+                      :alt="result.original_name"
+                    />
+                    <div v-else class="error-placeholder">
+                      <el-icon color="#F56C6C"><CircleClose /></el-icon>
+                      <span>失败</span>
+                    </div>
+                  </div>
+                  <div class="batch-image-name" :title="result.original_name">
+                    {{ result.original_name }}
+                  </div>
+                  <div v-if="result.success" class="batch-image-actions">
+                    <el-button size="small" type="primary" link @click.stop="downloadSingleAugmented(result.augmented_path)">
+                      <el-icon><Download /></el-icon>
+                    </el-button>
+                  </div>
+                </div>
+              </div>
+              
+              <!-- 列表模式 -->
+              <el-table v-if="batchViewMode === 'list'" :data="batchResults" max-height="400">
                 <el-table-column prop="original_name" label="原文件名" />
                 <el-table-column label="状态" width="100">
                   <template #default="{ row }">
@@ -405,17 +448,16 @@
                     </el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="100" v-if="batchResults.some(r => r.success)">
+                <el-table-column label="操作" width="150" v-if="batchResults.some(r => r.success)">
                   <template #default="{ row }">
-                    <el-button 
-                      v-if="row.success" 
-                      type="primary" 
-                      size="small" 
-                      link
-                      @click="downloadSingleAugmented(row.augmented_path)"
-                    >
-                      下载
-                    </el-button>
+                    <el-space v-if="row.success">
+                      <el-button type="primary" size="small" link @click="previewBatchImage(row)">
+                        预览
+                      </el-button>
+                      <el-button type="primary" size="small" link @click="downloadSingleAugmented(row.augmented_path)">
+                        下载
+                      </el-button>
+                    </el-space>
                   </template>
                 </el-table-column>
                 <el-table-column prop="error" label="错误信息" v-if="batchResults.some(r => r.error)" />
@@ -427,6 +469,20 @@
         </el-row>
       </el-tab-pane>
     </el-tabs>
+    
+    <!-- 批量增强图片预览对话框 -->
+    <el-dialog v-model="showBatchPreview" title="图片预览" width="800px">
+      <div class="batch-preview-content" v-if="currentPreviewImage">
+        <img :src="currentPreviewImage.augmented_path" :alt="currentPreviewImage.original_name" />
+        <div class="preview-filename">{{ currentPreviewImage.original_name }}</div>
+      </div>
+      <template #footer>
+        <el-button @click="showBatchPreview = false">关闭</el-button>
+        <el-button type="primary" @click="downloadSingleAugmented(currentPreviewImage?.augmented_path)">
+          <el-icon><Download /></el-icon> 下载
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -450,9 +506,9 @@ const activeTab = computed({
 const augmentUploadRef = ref(null)
 const augmentFiles = ref([])
 const augmenting = ref(false)
-const originalPreview = ref(null)
 
-// 使用 store 中的增强结果
+// 使用 store 中的增强结果和原始预览
+const originalPreview = computed(() => store.originalPreview)
 const augmentedPreview = computed(() => store.augmentedPreview)
 const augmentResult = computed(() => store.augmentResult)
 
@@ -487,6 +543,9 @@ const qualityParams = reactive({
 const batchFiles = ref([])
 const batchProcessing = ref(false)
 const batchProgress = ref(0)
+const batchViewMode = ref('grid')  // 'grid' | 'list'
+const showBatchPreview = ref(false)
+const currentPreviewImage = ref(null)
 
 // 使用 store 中的批量结果
 const batchResults = computed({
@@ -508,11 +567,15 @@ const qualityRate = computed(() => store.qualityRate)
 watch(augmentFiles, (files) => {
   if (files.length > 0) {
     const file = files[0].raw
-    originalPreview.value = URL.createObjectURL(file)
-    store.clearAugmentResult()
+    const blobUrl = URL.createObjectURL(file)
+    // 清除之前的增强结果，但保留原始预览
+    store.clearAugmentedOnly()
+    // 设置新的原始预览
+    store.setOriginalPreview(blobUrl)
+    store.saveToStorage()
   } else {
-    originalPreview.value = null
-    store.clearAugmentResult()
+    // 文件被清空时，不清除已有的服务器路径（刷新后恢复用）
+    // 只有主动调用 clearAugmentFile 才清除
   }
 })
 
@@ -523,7 +586,6 @@ const handleExceed = () => {
 // 清空已选择的增强图片文件
 const clearAugmentFile = () => {
   augmentFiles.value = []
-  originalPreview.value = null
   store.clearAugmentResult()
 }
 
@@ -654,12 +716,19 @@ const downloadAugmented = () => {
 
 // 下载单个文件
 const downloadSingleAugmented = (path) => {
+  if (!path) return
   const link = document.createElement('a')
   link.href = path
   link.download = path.split('/').pop()
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
+}
+
+// 预览批量增强图片
+const previewBatchImage = (result) => {
+  currentPreviewImage.value = result
+  showBatchPreview.value = true
 }
 
 // 下载全部增强图片
@@ -802,6 +871,102 @@ const useForDetection = () => {
   .batch-results {
     h4 {
       margin-bottom: 15px;
+    }
+  }
+  
+  .batch-grid-view {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 12px;
+    max-height: 450px;
+    overflow-y: auto;
+    padding: 5px;
+    
+    .batch-grid-item {
+      border: 1px solid #ebeef5;
+      border-radius: 8px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: all 0.3s;
+      position: relative;
+      
+      &:hover {
+        border-color: #409EFF;
+        box-shadow: 0 2px 12px rgba(64, 158, 255, 0.2);
+        
+        .batch-image-actions {
+          opacity: 1;
+        }
+      }
+      
+      &.is-error {
+        cursor: default;
+        border-color: #fde2e2;
+        background: #fef0f0;
+      }
+      
+      .batch-image-wrapper {
+        height: 100px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #f5f5f5;
+        overflow: hidden;
+        
+        img {
+          max-width: 100%;
+          max-height: 100%;
+          object-fit: cover;
+        }
+        
+        .error-placeholder {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 5px;
+          color: #F56C6C;
+          font-size: 12px;
+        }
+      }
+      
+      .batch-image-name {
+        padding: 6px 8px;
+        font-size: 12px;
+        color: #606266;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-align: center;
+        background: #fff;
+      }
+      
+      .batch-image-actions {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        opacity: 0;
+        transition: opacity 0.3s;
+        background: rgba(255, 255, 255, 0.9);
+        border-radius: 4px;
+        padding: 2px;
+      }
+    }
+  }
+  
+  .batch-preview-content {
+    text-align: center;
+    
+    img {
+      max-width: 100%;
+      max-height: 500px;
+      object-fit: contain;
+      border-radius: 8px;
+    }
+    
+    .preview-filename {
+      margin-top: 10px;
+      color: #606266;
+      font-size: 14px;
     }
   }
   

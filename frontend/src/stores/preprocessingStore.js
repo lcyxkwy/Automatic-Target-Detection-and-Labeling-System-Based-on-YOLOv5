@@ -26,7 +26,7 @@ export const usePreprocessingStore = defineStore('preprocessing', () => {
   // 质量检测状态
   const qualityResults = ref([])
   const qualityParams = reactive({
-    blur_threshold: 100
+    blur_threshold: 300  // 拉普拉斯方差阈值，低于此值判定为模糊
   })
   
   // 批量增强状态
@@ -50,6 +50,9 @@ export const usePreprocessingStore = defineStore('preprocessing', () => {
     augmentResult.value = result
     if (result?.augmented_path) {
       augmentedPreview.value = result.augmented_path
+    }
+    if (result?.original_path) {
+      originalPreview.value = result.original_path
     }
     saveToStorage()
   }
@@ -92,6 +95,13 @@ export const usePreprocessingStore = defineStore('preprocessing', () => {
     saveToStorage()
   }
 
+  // 只清除增强结果，保留原始预览
+  const clearAugmentedOnly = () => {
+    augmentResult.value = null
+    augmentedPreview.value = null
+    saveToStorage()
+  }
+
   const clearQualityResults = () => {
     qualityResults.value = []
     saveToStorage()
@@ -109,6 +119,7 @@ export const usePreprocessingStore = defineStore('preprocessing', () => {
         activeTab: activeTab.value,
         augmentResult: augmentResult.value,
         augmentedPreview: augmentedPreview.value,
+        originalPreview: originalPreview.value,
         augmentParams: { ...augmentParams },
         qualityResults: qualityResults.value,
         qualityParams: { ...qualityParams },
@@ -130,6 +141,7 @@ export const usePreprocessingStore = defineStore('preprocessing', () => {
         if (data.activeTab) activeTab.value = data.activeTab
         if (data.augmentResult) augmentResult.value = data.augmentResult
         if (data.augmentedPreview) augmentedPreview.value = data.augmentedPreview
+        if (data.originalPreview) originalPreview.value = data.originalPreview
         if (data.augmentParams) Object.assign(augmentParams, data.augmentParams)
         if (data.qualityResults) qualityResults.value = data.qualityResults
         if (data.qualityParams) Object.assign(qualityParams, data.qualityParams)
@@ -165,6 +177,7 @@ export const usePreprocessingStore = defineStore('preprocessing', () => {
     setBatchResults,
     resetAugmentParams,
     clearAugmentResult,
+    clearAugmentedOnly,
     clearQualityResults,
     clearBatchResults,
     saveToStorage,

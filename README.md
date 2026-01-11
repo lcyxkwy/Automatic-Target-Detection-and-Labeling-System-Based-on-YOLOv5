@@ -50,7 +50,7 @@ pip install -r requirements.txt
 3. **下载 YOLOv5 权重文件**
 ```bash
 # 将权重文件放到 yolov5/ 目录下
-# 可从 https://github.com/ultralytics/yolov5/releases 下载
+# 可从 https://github.com/ultralytics/yolov5/weights 下载
 ```
 
 4. **安装前端依赖**

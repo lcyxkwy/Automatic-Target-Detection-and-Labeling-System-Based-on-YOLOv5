@@ -5,7 +5,7 @@
     <!-- 欢迎信息 -->
     <div class="content-card welcome-card">
       <div class="welcome-content">
-        <h2>欢迎使用自动图像目标检测与标注系统</h2>
+        <h2>欢迎使用基于YOLOV5的目标自动检测与标注系统</h2>
         <p>基于 YOLOv5 深度学习算法，提供高效的目标检测与标注功能</p>
         <el-button type="primary" size="large" @click="$router.push('/detection')">
           <el-icon><Camera /></el-icon>

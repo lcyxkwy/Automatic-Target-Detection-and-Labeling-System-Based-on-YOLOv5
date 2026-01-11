@@ -3,5 +3,15 @@
     "id": 0,
     "name": "shoes",
     "color": "rgb(242, 255, 64)"
+  },
+  {
+    "id": 1,
+    "name": "grass",
+    "color": "#409EFF"
+  },
+  {
+    "id": 2,
+    "name": "weed",
+    "color": "rgb(255, 156, 64)"
   }
 ]

@@ -2,6 +2,7 @@
 数据预处理 API
 """
 import os
+import io
 import uuid
 import cv2
 import numpy as np
@@ -20,18 +21,31 @@ def cv2_imread(image_path: str, flags=cv2.IMREAD_COLOR):
     """
     读取图像，支持中文路径
     """
-    # 使用 numpy 读取文件，避免中文路径问题
-    img_array = np.fromfile(image_path, dtype=np.uint8)
-    img = cv2.imdecode(img_array, flags)
-    return img
+    try:
+        # 使用 numpy 读取文件，避免中文路径问题
+        img_array = np.fromfile(image_path, dtype=np.uint8)
+        if img_array is None or len(img_array) == 0:
+            print(f"cv2_imread: 无法读取文件 {image_path}")
+            return None
+        img = cv2.imdecode(img_array, flags)
+        return img
+    except Exception as e:
+        print(f"cv2_imread 错误: {e}")
+        return None
 
 
-def calculate_blur_score(image_path: str) -> float:
+def calculate_blur_score(image_path) -> float:
     """计算图像模糊度分数（拉普拉斯方差）"""
-    img = cv2_imread(image_path, cv2.IMREAD_GRAYSCALE)
-    if img is None:
+    try:
+        img = cv2_imread(str(image_path), cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            print(f"calculate_blur_score: 无法读取图像 {image_path}")
+            return 0.0
+        score = cv2.Laplacian(img, cv2.CV_64F).var()
+        return float(score)
+    except Exception as e:
+        print(f"calculate_blur_score 错误: {e}")
         return 0.0
-    return cv2.Laplacian(img, cv2.CV_64F).var()
 
 
 @router.post("/augment")
@@ -112,17 +126,20 @@ async def augment_image(
             img_array = cv2.cvtColor(img_hsv, cv2.COLOR_HSV2RGB)
             img = Image.fromarray(img_array)
         
+        # 获取原始图像尺寸（在处理前保存）
+        original_img = Image.open(original_path)
+        original_width = original_img.width
+        original_height = original_img.height
+        original_img.close()
+        
         # 保存增强后的图像
         img.save(augmented_path)
         
-        # 清理原始临时文件
-        original_path.unlink()
-        
         return {
             "success": True,
-            "original_size": {"width": Image.open(original_path if original_path.exists() else augmented_path).width, 
-                            "height": Image.open(augmented_path).height},
+            "original_size": {"width": original_width, "height": original_height},
             "augmented_size": {"width": img.width, "height": img.height},
+            "original_path": f"/uploads/temp/{file_id}_original{file_ext}",
             "augmented_path": f"/uploads/augmented/{file_id}_augmented{file_ext}"
         }
         
@@ -160,7 +177,12 @@ async def batch_augment(
             file_ext = Path(file.filename).suffix
             
             content = await file.read()
-            img = Image.open(content)
+            # 使用 BytesIO 包装字节数据
+            img = Image.open(io.BytesIO(content))
+            
+            # 转换为 RGB 模式（如果是 RGBA 或其他模式）
+            if img.mode in ('RGBA', 'P'):
+                img = img.convert('RGB')
             
             # 应用配置的增强操作
             if config.get("resize"):
@@ -206,14 +228,24 @@ async def check_image_quality(
     检查图像质量（模糊度检测）
     """
     file_id = str(uuid.uuid4())
-    file_ext = Path(file.filename).suffix
+    # 使用简单的英文文件名避免编码问题
+    file_ext = Path(file.filename).suffix.lower()
+    if not file_ext:
+        file_ext = '.jpg'
     temp_path = Path(settings.UPLOAD_DIR) / "temp" / f"{file_id}{file_ext}"
     temp_path.parent.mkdir(parents=True, exist_ok=True)
     
     try:
         content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="文件内容为空")
+        
         with open(temp_path, "wb") as f:
             f.write(content)
+        
+        # 验证文件是否写入成功
+        if not temp_path.exists() or temp_path.stat().st_size == 0:
+            raise HTTPException(status_code=500, detail="文件保存失败")
         
         blur_score = calculate_blur_score(str(temp_path))
         is_blurry = blur_score < blur_threshold
@@ -235,13 +267,27 @@ async def check_image_quality(
             }
         }
         
-        temp_path.unlink()
+        img.close()
+        
+        # 安全删除临时文件
+        try:
+            temp_path.unlink()
+        except:
+            pass
+        
         return result
         
+    except HTTPException:
+        raise
     except Exception as e:
-        if temp_path.exists():
-            temp_path.unlink()
-        raise HTTPException(status_code=500, detail=str(e))
+        print(f"质量检测错误: {str(e)}")
+        # 安全删除临时文件
+        try:
+            if temp_path.exists():
+                temp_path.unlink()
+        except:
+            pass
+        raise HTTPException(status_code=500, detail=f"质量检测失败: {str(e)}")
 
 
 @router.post("/batch-quality-check")
@@ -258,13 +304,23 @@ async def batch_quality_check(
     
     for file in files:
         file_id = str(uuid.uuid4())
-        file_ext = Path(file.filename).suffix
+        # 使用简单的英文文件名避免编码问题
+        file_ext = Path(file.filename).suffix.lower()
+        if not file_ext:
+            file_ext = '.jpg'
         temp_path = temp_dir / f"{file_id}{file_ext}"
         
         try:
             content = await file.read()
+            if not content:
+                raise ValueError("文件内容为空")
+            
             with open(temp_path, "wb") as f:
                 f.write(content)
+            
+            # 验证文件是否写入成功
+            if not temp_path.exists() or temp_path.stat().st_size == 0:
+                raise ValueError("文件保存失败")
             
             blur_score = calculate_blur_score(str(temp_path))
             is_blurry = blur_score < blur_threshold
@@ -276,22 +332,35 @@ async def batch_quality_check(
                 "quality": "低" if is_blurry else "正常"
             })
             
-            temp_path.unlink()
+            # 安全删除临时文件
+            try:
+                temp_path.unlink()
+            except:
+                pass
             
         except Exception as e:
+            print(f"质量检测错误 [{file.filename}]: {str(e)}")
             results.append({
                 "filename": file.filename,
+                "blur_score": 0,
+                "is_blurry": True,
+                "quality": "检测失败",
                 "error": str(e)
             })
-            if temp_path.exists():
-                temp_path.unlink()
+            # 安全删除临时文件
+            try:
+                if temp_path.exists():
+                    temp_path.unlink()
+            except:
+                pass
     
-    # 统计
-    blurry_count = sum(1 for r in results if r.get("is_blurry", False))
+    # 统计（只统计成功的结果）
+    valid_results = [r for r in results if "error" not in r]
+    blurry_count = sum(1 for r in valid_results if r.get("is_blurry", False))
     
     return {
         "results": results,
         "total": len(results),
         "blurry_count": blurry_count,
-        "quality_rate": round((len(results) - blurry_count) / len(results) * 100, 2) if results else 0
+        "quality_rate": round((len(valid_results) - blurry_count) / len(valid_results) * 100, 2) if valid_results else 0
     }

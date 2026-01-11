@@ -14,8 +14,8 @@
           <img src="@/assets/logo.svg" alt="logo" class="main-logo" />
         </div>
         
-        <h1 class="title">自动图像目标检测与标注系统</h1>
-        <p class="subtitle">Automatic Image Object Detection and Annotation System</p>
+        <h1 class="title">基于YOLOV5的目标自动检测与标注系统</h1>
+        <p class="subtitle">Automatic Target Detection and Labeling System Based on YOLOv5</p>
         
         <div class="features">
           <div class="feature-item">
