@@ -21,6 +21,13 @@
                 <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
                 <div class="el-upload__text">拖拽图像到此处或点击上传</div>
               </el-upload>
+              <!-- 已选文件显示和清空按钮 -->
+              <div v-if="augmentFiles.length > 0" class="selected-file-info">
+                <span class="file-name">{{ augmentFiles[0]?.name }}</span>
+                <el-button type="danger" size="small" @click="clearAugmentFile">
+                  <el-icon><Delete /></el-icon> 清空
+                </el-button>
+              </div>
             </div>
             
             <div class="params-section">
@@ -513,6 +520,13 @@ const handleExceed = () => {
   ElMessage.warning('只能上传一个文件，请先删除已选文件')
 }
 
+// 清空已选择的增强图片文件
+const clearAugmentFile = () => {
+  augmentFiles.value = []
+  originalPreview.value = null
+  store.clearAugmentResult()
+}
+
 const applyAugmentation = async () => {
   if (augmentFiles.value.length === 0) return
   
@@ -688,6 +702,26 @@ const useForDetection = () => {
   
   .upload-section {
     margin-bottom: 20px;
+    
+    .selected-file-info {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #f0f9eb;
+      border: 1px solid #e1f3d8;
+      border-radius: 4px;
+      
+      .file-name {
+        font-size: 13px;
+        color: #67c23a;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 200px;
+      }
+    }
   }
   
   .params-section {
