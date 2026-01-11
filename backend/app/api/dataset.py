@@ -378,11 +378,12 @@ async def get_dataset_info(dataset_name: str):
         yaml_path = DATASET_DIR / "VOC" / "VOC.yaml"
         dataset_base_dir = DATASET_DIR / "VOC"
     else:
-        # 检查自定义数据集
-        custom_path = Path(settings.CUSTOM_DATASET_DIR) / f"{dataset_name}.yaml"
+        # 检查自定义数据集 - 修正路径：custom_datasets/{name}/{name}.yaml
+        dataset_dir = Path(settings.CUSTOM_DATASET_DIR) / dataset_name
+        custom_path = dataset_dir / f"{dataset_name}.yaml"
         if custom_path.exists():
             yaml_path = custom_path
-            dataset_base_dir = custom_path.parent
+            dataset_base_dir = dataset_dir
     
     if not yaml_path or not yaml_path.exists():
         raise HTTPException(status_code=404, detail="数据集不存在")

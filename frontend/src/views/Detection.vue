@@ -489,7 +489,7 @@ const checkPreloadImage = async () => {
 // 使用 onActivated 处理 keep-alive 缓存后重新激活的情况
 onActivated(async () => {
   // 检查是否有从预处理页面传来的图片路径
-  checkPreloadImage()
+  await checkPreloadImage()
   
   // 检查是否有从批量处理页面传来的图片数据
   await checkBatchImageDataOnActivate()

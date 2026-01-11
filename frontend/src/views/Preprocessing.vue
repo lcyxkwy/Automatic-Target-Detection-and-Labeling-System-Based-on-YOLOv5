@@ -424,76 +424,90 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import api from '@/api'
+import { usePreprocessingStore } from '@/stores/preprocessingStore'
 
 const router = useRouter()
+const store = usePreprocessingStore()
 
-const activeTab = ref('augment')
+// 使用 store 中的 activeTab
+const activeTab = computed({
+  get: () => store.activeTab,
+  set: (val) => { store.activeTab = val; store.saveToStorage() }
+})
 
 // 图像增强
 const augmentUploadRef = ref(null)
 const augmentFiles = ref([])
 const augmenting = ref(false)
 const originalPreview = ref(null)
-const augmentedPreview = ref(null)
-const augmentResult = ref(null)
+
+// 使用 store 中的增强结果
+const augmentedPreview = computed(() => store.augmentedPreview)
+const augmentResult = computed(() => store.augmentResult)
 
 const augmentParams = reactive({
-  resize_width: null,
-  resize_height: null,
-  rotate: 0,
-  flip_horizontal: false,
-  flip_vertical: false,
-  brightness: 1.0,
-  contrast: 1.0,
-  saturation: 1.0,
-  hue_shift: 0
+  resize_width: store.augmentParams.resize_width,
+  resize_height: store.augmentParams.resize_height,
+  rotate: store.augmentParams.rotate,
+  flip_horizontal: store.augmentParams.flip_horizontal,
+  flip_vertical: store.augmentParams.flip_vertical,
+  brightness: store.augmentParams.brightness,
+  contrast: store.augmentParams.contrast,
+  saturation: store.augmentParams.saturation,
+  hue_shift: store.augmentParams.hue_shift
 })
 
 // 质量检测
 const qualityUploadRef = ref(null)
 const qualityFiles = ref([])
 const checking = ref(false)
-const qualityResults = ref([])
+
+// 使用 store 中的质量检测结果
+const qualityResults = computed({
+  get: () => store.qualityResults,
+  set: (val) => store.setQualityResults(val)
+})
 
 const qualityParams = reactive({
-  blur_threshold: 100
+  blur_threshold: store.qualityParams.blur_threshold
 })
 
 // 批量增强
 const batchFiles = ref([])
 const batchProcessing = ref(false)
 const batchProgress = ref(0)
-const batchResults = ref([])
+
+// 使用 store 中的批量结果
+const batchResults = computed({
+  get: () => store.batchResults,
+  set: (val) => store.setBatchResults(val)
+})
 
 const batchParams = reactive({
-  resize: [640, 640],
-  flip_horizontal: false,
-  brightness: 1.0,
-  contrast: 1.0
+  resize: [...store.batchParams.resize],
+  flip_horizontal: store.batchParams.flip_horizontal,
+  brightness: store.batchParams.brightness,
+  contrast: store.batchParams.contrast
 })
 
 // 计算属性
-const qualityRate = computed(() => {
-  if (qualityResults.value.length === 0) return 0
-  const goodCount = qualityResults.value.filter(r => !r.is_blurry).length
-  return Math.round((goodCount / qualityResults.value.length) * 100)
-})
+const qualityRate = computed(() => store.qualityRate)
 
 // 监听文件变化，更新预览
 watch(augmentFiles, (files) => {
   if (files.length > 0) {
     const file = files[0].raw
     originalPreview.value = URL.createObjectURL(file)
-    augmentedPreview.value = null
-    augmentResult.value = null
+    store.clearAugmentResult()
   } else {
     originalPreview.value = null
-    augmentedPreview.value = null
-    augmentResult.value = null
+    store.clearAugmentResult()
+  }
+})
   }
 })
 
@@ -535,8 +549,8 @@ const applyAugmentation = async () => {
     }
     
     const res = await api.augmentImage(formData)
-    augmentResult.value = res.data
-    augmentedPreview.value = res.data.augmented_path
+    // 使用 store 保存结果
+    store.setAugmentResult(res.data)
     
     ElMessage.success('增强完成')
     
@@ -557,13 +571,14 @@ const resetAugmentParams = () => {
   augmentParams.contrast = 1.0
   augmentParams.saturation = 1.0
   augmentParams.hue_shift = 0
+  store.resetAugmentParams()
 }
 
 const checkQuality = async () => {
   if (qualityFiles.value.length === 0) return
   
   checking.value = true
-  qualityResults.value = []
+  store.clearQualityResults()
   
   try {
     const formData = new FormData()
@@ -573,7 +588,7 @@ const checkQuality = async () => {
     formData.append('blur_threshold', qualityParams.blur_threshold)
     
     const res = await api.batchQualityCheck(formData)
-    qualityResults.value = res.data.results
+    store.setQualityResults(res.data.results)
     
     ElMessage.success(`检测完成，质量率: ${res.data.quality_rate}%`)
     
@@ -589,7 +604,7 @@ const batchAugment = async () => {
   
   batchProcessing.value = true
   batchProgress.value = 0
-  batchResults.value = []
+  store.clearBatchResults()
   
   try {
     const formData = new FormData()
@@ -607,7 +622,7 @@ const batchAugment = async () => {
     formData.append('operations', JSON.stringify(operations))
     
     const res = await api.batchAugment(formData)
-    batchResults.value = res.data.results
+    store.setBatchResults(res.data.results)
     batchProgress.value = 100
     
     ElMessage.success(`批量增强完成，成功 ${res.data.results.filter(r => r.success).length} 张`)
